@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", "Noto Sans Devanagari", ui-sans-serif, system-ui, sans-serif;
+  --font-hindi: "Noto Sans Devanagari", "Inter", sans-serif;
+
+  --color-brand-50: #f0fdf4;
+  --color-brand-100: #dcfce7;
+  --color-brand-200: #bbf7d0;
+  --color-brand-500: #22c55e;
+  --color-brand-600: #16a34a;
+  --color-brand-700: #15803d;
+  --color-brand-800: #166534;
+  --color-brand-900: #14532d;
+  --color-brand-950: #052e16;
+
+  --color-gold-100: #fef9c3;
+  --color-gold-300: #fde047;
+  --color-gold-400: #facc15;
+  --color-gold-500: #eab308;
+  --color-gold-600: #ca8a04;
+
+  --color-charcoal-700: #374151;
+  --color-charcoal-800: #1f2937;
+  --color-charcoal-900: #111827;
+
+  /* chart / identity colours (validated pair) */
+  --color-petrol: #166534;
+  --color-diesel: #d97706;
+
+  --animate-pop: pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+  --animate-fade-up: fade-up 0.4s ease-out both;
+  --animate-shimmer: shimmer 1.4s linear infinite;
+}
+
+@keyframes pop {
+  0% { transform: scale(0.6); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes fade-up {
+  0% { transform: translateY(10px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+@keyframes shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+
+html, body, #root { min-height: 100%; }
+body {
+  @apply bg-slate-50 text-charcoal-900 antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.hi { font-family: var(--font-hindi); }
+
+.skeleton {
+  background: linear-gradient(90deg, #eef2f1 0px, #f8faf9 120px, #eef2f1 240px);
+  background-size: 800px 100%;
+  @apply animate-shimmer rounded-md;
+}
+
+.confetti-piece {
+  position: absolute;
+  width: 8px;
+  height: 14px;
+  top: -20px;
+  opacity: 0.9;
+  animation: confetti-fall linear forwards;
+}
+@keyframes confetti-fall {
+  to { transform: translateY(110vh) rotate(720deg); opacity: 0.8; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+
+/* Printable poster: hide everything else when printing the QR page */
+@media print {
+  @page { size: A4 portrait; margin: 10mm; }
+  /* QR page: print only the poster */
+  body:has(#print-poster) * { visibility: hidden; }
+  #print-poster, #print-poster * { visibility: visible; }
+  #print-poster { position: absolute; inset: 0; margin: 0 auto; box-shadow: none !important; }
+  /* Other pages (e.g. winners): drop the sidebar and mobile header */
+  aside, header.sticky { display: none !important; }
+  .lg\:pl-64 { padding-left: 0 !important; }
+}

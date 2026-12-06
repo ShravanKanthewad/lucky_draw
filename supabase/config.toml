@@ -1,0 +1,22 @@
+# Supabase CLI project config (used by `supabase link` / `supabase functions deploy`).
+# JWT verification at the gateway is turned off for these functions because each
+# one does its own checks: `register` is public (admin-checked for manual
+# entries), `sms-admin` requires an allow-listed admin session, and
+# `sms-webhook` requires the MSG91_WEBHOOK_TOKEN.
+
+project_id = "shravan-lucky-draw"
+
+[auth]
+# Only the shared admin account(s) you create in the dashboard may sign in.
+enable_signup = false
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["http://localhost:5173/control-panel-secret/reset-password"]
+
+[functions.register]
+verify_jwt = false
+
+[functions.sms-admin]
+verify_jwt = false
+
+[functions.sms-webhook]
+verify_jwt = false
