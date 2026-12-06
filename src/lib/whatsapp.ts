@@ -82,6 +82,12 @@ export async function sendWhatsApp(opts: {
   if (error) throw error;
 }
 
+/** From the public registration form (no admin login): open WhatsApp and record it. */
+export function sendWhatsAppFromForm(registrationId: string, mobile: string, text: string): void {
+  window.open(waUrl(mobile, text), '_blank', 'noopener');
+  void supabase.rpc('log_whatsapp_from_form', { p_registration_id: registrationId });
+}
+
 export async function skipWhatsApp(registrationId: string): Promise<void> {
   const { error } = await supabase.rpc('log_whatsapp', { p_registration_id: registrationId, p_kind: 'confirmation', p_action: 'skipped' });
   if (error) throw error;

@@ -109,6 +109,7 @@ export interface PublicCampaign {
   draw_date: string | null;
   announcement_text: string | null;
   closed_message: string | null;
+  whatsapp_text?: string | null;
 }
 
 export interface DashboardStats {

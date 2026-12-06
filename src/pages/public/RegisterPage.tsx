@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { CalendarDays, Car, Check, CheckCircle2, Clock, Fuel, Gift, Lock, MessageSquare, Phone, Plus, Sparkles, Truck, User } from 'lucide-react';
+import { CalendarDays, Car, Check, CheckCircle2, Clock, Fuel, Gift, Lock, MessageSquare, Phone, Plus, Send, Sparkles, Truck, User } from 'lucide-react';
 import { ApiError, callFunction, supabase } from '../../lib/supabase';
 import { formatDate, formatPlainDate, formatTime, formatVehicle, isValidMobile, isValidName, isValidVehicle, normalizeMobileInput, normalizeVehicleInput } from '../../lib/format';
 import type { FuelType, PublicCampaign, RegisterResponse } from '../../lib/types';
 import { Logo, Spinner, cx } from '../../components/ui';
+import { DEFAULT_WA_CONFIRMATION, entryVars, renderWa, sendWhatsAppFromForm } from '../../lib/whatsapp';
 
-const REMEMBER_KEY = 'spp_lucky_draw_customer';
+// Earlier versions remembered the last customer's details; the form is now
+// filled in by staff for many customers, so nothing is remembered.
+const OLD_REMEMBER_KEY = 'spp_lucky_draw_customer';
 
 /** English text with its Hindi (Devanagari) translation. */
 function Bi({ en, hi, className, hiClass }: { en: ReactNode; hi: ReactNode; className?: string; hiClass?: string }) {
@@ -116,9 +119,16 @@ function ClosedScreen({ campaign }: { campaign: PublicCampaign }) {
   );
 }
 
-function SuccessScreen({ result, onAgain }: { result: RegisterResponse; onAgain: () => void }) {
+function SuccessScreen({ result, mobile, waTemplate, onAgain }: { result: RegisterResponse; mobile: string; waTemplate: string; onAgain: () => void }) {
   const r = result.registration;
   const petrol = r.fuel_type === 'petrol';
+  const [waOpened, setWaOpened] = useState(false);
+  const sendWa = () => {
+    // The reply masks the mobile number, so use the full number typed in the form.
+    const entry = { ...r, mobile_number: mobile };
+    sendWhatsAppFromForm(r.id, mobile, renderWa(waTemplate, entryVars(entry)));
+    setWaOpened(true);
+  };
   return (
     <div className="animate-fade-up px-5 py-8 text-center">
       <div className="mx-auto grid size-20 place-items-center rounded-full bg-brand-100 animate-pop">
@@ -165,6 +175,21 @@ function SuccessScreen({ result, onAgain }: { result: RegisterResponse; onAgain:
         </div>
       </div>
 
+      <button
+        onClick={sendWa}
+        className={cx(
+          'mt-5 flex h-16 w-full flex-col items-center justify-center rounded-2xl font-bold text-white shadow-lg transition active:scale-[0.99]',
+          waOpened ? 'bg-[#128C7E] shadow-[#128C7E]/25' : 'bg-[#25D366] shadow-[#25D366]/30',
+        )}
+      >
+        <span className="flex items-center gap-2 text-lg">
+          <Send className="size-5" /> {waOpened ? 'WhatsApp opened — send again' : 'Send on WhatsApp'}
+        </span>
+        <span lang="hi" className="hi -mt-0.5 text-sm font-semibold text-white/90">
+          {waOpened ? 'फिर से भेजें' : 'व्हाट्सऐप पर भेजें'} · +91 {mobile}
+        </span>
+      </button>
+
       <p className="mt-4 rounded-xl bg-gold-100 px-4 py-3 text-sm font-medium text-charcoal-800">
         📸 Please take a screenshot or note down your entry number.
         <br />
@@ -190,7 +215,7 @@ function SuccessScreen({ result, onAgain }: { result: RegisterResponse; onAgain:
         className="mt-6 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl border-2 border-brand-800 font-semibold text-brand-900 hover:bg-brand-50"
       >
         <Plus className="size-5" />
-        <Bi en="Register another entry" hi="एक और एंट्री दर्ज करें" />
+        <Bi en="Register next entry" hi="अगली एंट्री दर्ज करें" />
       </button>
     </div>
   );
@@ -215,10 +240,7 @@ export default function RegisterPage() {
   useEffect(() => {
     document.title = 'Register — Shravan Petrol Pump Lucky Draw';
     try {
-      const saved = JSON.parse(localStorage.getItem(REMEMBER_KEY) ?? 'null');
-      if (saved?.name) setName(saved.name);
-      if (saved?.mobile) setMobile(saved.mobile);
-      if (saved?.vehicle) setVehicle(saved.vehicle);
+      localStorage.removeItem(OLD_REMEMBER_KEY);
     } catch { /* ignore */ }
     supabase.rpc('get_public_campaign').then(({ data, error }) => {
       if (error) setLoadError(true);
@@ -255,7 +277,6 @@ export default function RegisterPage() {
         website,
         request_id: requestId.current,
       });
-      localStorage.setItem(REMEMBER_KEY, JSON.stringify({ name: name.trim(), mobile, vehicle }));
       setResult(res);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
@@ -278,6 +299,9 @@ export default function RegisterPage() {
   const again = () => {
     lastSubmitKey.current = '';
     setResult(null);
+    setName('');
+    setMobile('');
+    setVehicle('');
     setFuel(null);
     setErrors({});
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -305,7 +329,9 @@ export default function RegisterPage() {
               </button>
             </div>
           )}
-          {campaign && result && <SuccessScreen result={result} onAgain={again} />}
+          {campaign && result && (
+            <SuccessScreen result={result} mobile={mobile} waTemplate={campaign.whatsapp_text || DEFAULT_WA_CONFIRMATION} onAgain={again} />
+          )}
           {campaign && !result && !campaign.is_open && <ClosedScreen campaign={campaign} />}
           {campaign && !result && campaign.is_open && (
             <form onSubmit={submit} noValidate className="space-y-5 px-5 py-6">

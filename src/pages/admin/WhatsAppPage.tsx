@@ -221,7 +221,7 @@ export default function WhatsAppPage() {
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-semibold">{s.registration?.customer_name}</div>
                   <div className="text-xs text-slate-500">
-                    {s.action === 'skipped' ? 'Marked “no WhatsApp”' : s.kind === 'winner' ? 'Winner message opened' : 'Confirmation opened in WhatsApp'} · {formatDateTime(s.created_at)}
+                    {s.action === 'skipped' ? 'Marked “no WhatsApp”' : s.kind === 'winner' ? 'Winner message opened' : 'Confirmation opened in WhatsApp'} · {formatDateTime(s.created_at)} · {s.created_by_email ? `by ${s.created_by_email}` : 'from the registration form'}
                   </div>
                 </div>
                 {s.registration && s.kind === 'confirmation' && (

@@ -446,6 +446,31 @@ test('WhatsApp confirmations: pending list, sent/skipped log, admin only, perman
   assert.ok(pub.includes('whatsapp_log'));
 });
 
+test('WhatsApp from the public form: only for a fresh registration, message text is public', async () => {
+  const r = await register('Form Wa', '9822200001', 'petrol', 'online', 'MH12FW0001');
+  const ok = await asAnon(async () => (await db.query(`select log_whatsapp_from_form($1) ok`, [r.id])).rows[0].ok);
+  assert.equal(ok, true);
+  const logged = (await db.query(`select * from whatsapp_log where registration_id = $1`, [r.id])).rows;
+  assert.equal(logged.length, 1);
+  assert.equal(logged[0].kind, 'confirmation');
+  assert.equal(logged[0].created_by, null);
+  // an old registration cannot be marked from the public form
+  await db.exec(`insert into registrations (entry_number, entry_seq, customer_name, mobile_number, fuel_type, registration_source, created_at)
+                 values ('PET-8000', 8000, 'Old Entry', '9822200002', 'petrol', 'online', now() - interval '3 hours')`);
+  const old = (await db.query(`select id from registrations where entry_number = 'PET-8000'`)).rows[0].id;
+  assert.equal(await asAnon(async () => (await db.query(`select log_whatsapp_from_form($1) ok`, [old])).rows[0].ok), false);
+  assert.equal(await asAnon(async () => (await db.query(`select log_whatsapp_from_form(gen_random_uuid()) ok`)).rows[0].ok), false);
+  // anon still cannot read the log or use the admin version
+  await assert.rejects(asAnon(() => db.query(`select * from whatsapp_log`)), /permission denied/);
+  await assert.rejects(asAnon(() => db.query(`select log_whatsapp($1)`, [r.id])), /permission denied/);
+  // the WhatsApp text appears in the public campaign info, other SMS settings do not
+  await db.exec(`update admin_settings set sms_settings = sms_settings || '{"whatsapp_text": "Hello {name}"}'::jsonb`);
+  const pub = await asAnon(async () => (await db.query('select get_public_campaign() c')).rows[0].c);
+  assert.equal(pub.whatsapp_text, 'Hello {name}');
+  assert.equal(pub.template_id, undefined);
+  assert.equal(pub.sms_settings, undefined);
+});
+
 test('reset_before_launch.sql clears test data and restarts numbering', async () => {
   await db.exec(readFileSync('supabase/reset_before_launch.sql', 'utf8'));
   assert.deepEqual(await counters(), { petrol: 0, diesel: 0 });
