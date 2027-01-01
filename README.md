@@ -21,7 +21,7 @@ A mobile-first web app where Petrol and Diesel customers register for a lucky dr
 - **All Registrations** table with search (name, mobile, entry number), filters (fuel, source, date, SMS status), sorting, pagination, a details view, and CSV and real `.xlsx` export.
 - **Lucky draw**
   - Two draws: Petrol and Diesel, **3 winners each (1st, 2nd and 3rd prize)**. The 3 Diesel winners are always from **3 different states**, read from the first two letters of the vehicle number (MH12AB1234 → MH; Bharat-series BH plates count as one group). Diesel entries without a vehicle number cannot win a diesel prize.
-  - Winners are picked inside Postgres using pgcrypto's secure random generator, with unbiased rejection sampling. Each entry is one equal chance.
+  - Winners are picked inside Postgres using pgcrypto's secure random generator, with unbiased rejection sampling. Each entry is 1 ticket; a customer (same mobile) with **3 or more eligible entries in the draw gets 2 tickets per entry**. So 3 entries = 6 tickets against 1 for a single entry.
   - "One prize per customer per draw" is on by default.
   - Every draw is saved permanently: an eligible-entry snapshot and its SHA-256 fingerprint, the random value, and who ran the draw. The **Audit** view re-checks the fingerprint.
   - A draw cannot be submitted twice. The same request always returns the same winners.
@@ -193,7 +193,7 @@ Local tests in `npm test` run the real migration on Postgres (PGlite) with stand
 - all-or-nothing when there aren't enough customers
 - draw idempotency
 - previous-winner rules and disqualification
-- fairness: chi-square over 2,000 draws, Rahul 3 entries vs Amit 1 → 75/25; also multi-winner inclusion
+- fairness: chi-square over 2,100 draws, Rahul 3 entries (2 tickets each) vs Amit 1 → 6/7 vs 1/7; also multi-winner inclusion, and the 3-entry bonus threshold
 - unbiased random index
 - SMS status roll-up, including that winner SMS don't affect confirmation status
 - dashboard stats

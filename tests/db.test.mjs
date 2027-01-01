@@ -362,7 +362,7 @@ test('previous-winner policies and disqualification', async () => {
   await assert.rejects(asAnon(() => db.query(`select set_entry_disqualified($1, true)`, [id])), /permission denied/);
 });
 
-test('fairness: every entry has an equal chance (Rahul 3 entries vs Amit 1)', async () => {
+test('fairness: 1 ticket per entry, 2 per entry for customers with 3+ entries (Rahul 3 vs Amit 1)', async () => {
   // Fresh isolated database with exactly the example from the brief.
   const f = new PGlite({ extensions: { pgcrypto } });
   await f.exec(SUPABASE_STUB);
@@ -372,23 +372,29 @@ test('fairness: every entry has an equal chance (Rahul 3 entries vs Amit 1)', as
     await f.query(`select * from create_registration($1,$2,$3,'online',null,null,'MH12AB1234')`, [n, m, fuel]);
   }
   await f.exec(`select set_config('request.jwt.claim.sub', '${ADMIN}', false); set role authenticated;`);
-  const N = 2000;
+  // Rahul: 3 entries x 2 tickets = 6; Amit: 1 entry x 1 ticket. 7 tickets in all.
+  const share = { 'PET-0001': 2 / 7, 'PET-0002': 2 / 7, 'PET-0003': 2 / 7, 'DSL-0001': 1 / 7 };
+  const N = 2100;
   const tally = {};
   for (let i = 0; i < N; i++) {
-    const r = (await f.query(`select winning_entry_number w, winner_name n from run_lucky_draw('combined', gen_random_uuid())`)).rows[0];
+    const r = (await f.query(`select winning_entry_number w, draw_metadata m from run_lucky_draw('combined', gen_random_uuid())`)).rows[0];
     tally[r.w] = (tally[r.w] ?? 0) + 1;
+    if (i === 0) {
+      assert.equal(r.m.tickets_at_pick, 7);
+      assert.equal(r.m.winner_tickets, r.w.startsWith('PET') ? 2 : 1);
+    }
   }
-  assert.deepEqual(Object.keys(tally).sort(), ['DSL-0001', 'PET-0001', 'PET-0002', 'PET-0003']);
+  assert.deepEqual(Object.keys(tally).sort(), Object.keys(share).sort());
   // Chi-square with 3 degrees of freedom; 16.27 = p < 0.001 critical value.
-  const expected = N / 4;
-  const chi2 = Object.values(tally).reduce((s, o) => s + (o - expected) ** 2 / expected, 0);
+  const chi2 = Object.entries(share).reduce((s, [k, p]) => s + ((tally[k] ?? 0) - N * p) ** 2 / (N * p), 0);
   console.log('  draw tally over', N, 'combined draws:', tally, 'chi2 =', chi2.toFixed(2));
-  assert.ok(chi2 < 16.27, `distribution looks biased: chi2=${chi2}`);
+  assert.ok(chi2 < 16.27, `distribution does not match the ticket weights: chi2=${chi2}`);
   const rahulShare = (tally['PET-0001'] + tally['PET-0002'] + tally['PET-0003']) / N;
-  assert.ok(rahulShare > 0.68 && rahulShare < 0.82, `Rahul should win ~75%: ${rahulShare}`);
+  assert.ok(rahulShare > 0.81 && rahulShare < 0.90, `Rahul should win ~6/7 (86%): ${rahulShare}`);
 
-  // Sampling without replacement: with 4 entries and 2 prizes (several prizes per
-  // customer allowed) every entry should appear among the winners ~50% of the time.
+  // Sampling without replacement, 2 prizes, several prizes per customer allowed.
+  // Amit is included with P = 1/7 + 6/7 * 1/5 = 11/35; each Rahul entry (2 - 11/35) / 3 = 59/105.
+  const incl = { 'PET-0001': 59 / 105, 'PET-0002': 59 / 105, 'PET-0003': 59 / 105, 'DSL-0001': 11 / 35 };
   const t2 = {};
   const M = 1200;
   for (let i = 0; i < M; i++) {
@@ -396,9 +402,28 @@ test('fairness: every entry has an equal chance (Rahul 3 entries vs Amit 1)', as
     assert.equal(new Set(rows.map((r) => r.w)).size, 2);
     for (const r of rows) t2[r.w] = (t2[r.w] ?? 0) + 1;
   }
-  const chi2b = Object.values(t2).reduce((s, o) => s + (o - M / 2) ** 2 / (M / 2), 0);
+  const chi2b = Object.entries(incl).reduce((s, [k, p]) => s + ((t2[k] ?? 0) - M * p) ** 2 / (M * p), 0);
   console.log('  2-winner inclusion tally over', M, 'draws:', t2, 'chi2 =', chi2b.toFixed(2));
-  assert.ok(chi2b < 16.27, `multi-winner inclusion looks biased: ${chi2b}`);
+  assert.ok(chi2b < 16.27, `multi-winner inclusion does not match the ticket weights: ${chi2b}`);
+  await f.close();
+});
+
+test('bonus tickets: 3+ entries in the draw needed; 2 entries or entries of the other fuel do not count', async () => {
+  const f = new PGlite({ extensions: { pgcrypto } });
+  await f.exec(SUPABASE_STUB);
+  for (const file of readdirSync('supabase/migrations').sort()) await f.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'));
+  await f.exec(`insert into public.admin_users values ('${ADMIN}', 'a', now());`);
+  // Two petrol + one diesel from the same mobile: only 2 petrol entries, so no bonus in the petrol draw.
+  for (const [n, m, fuel] of [['Ravi', '9000000001', 'petrol'], ['Ravi', '9000000001', 'petrol'], ['Ravi', '9000000001', 'diesel'], ['Neha', '9000000002', 'petrol']]) {
+    await f.query(`select * from create_registration($1,$2,$3,'online',null,null,'MH12AB1234')`, [n, m, fuel]);
+  }
+  await f.exec(`select set_config('request.jwt.claim.sub', '${ADMIN}', false); set role authenticated;`);
+  const p = (await f.query(`select draw_metadata m from run_lucky_draw('petrol', gen_random_uuid())`)).rows[0].m;
+  assert.equal(p.tickets_at_pick, 3, 'petrol: 3 entries, 1 ticket each');
+  assert.equal(p.winner_tickets, 1);
+  // Combined: Ravi has 3 entries in that list, so each counts 2; Neha 1.
+  const c = (await f.query(`select draw_metadata m from run_lucky_draw('combined', gen_random_uuid())`)).rows[0].m;
+  assert.equal(c.tickets_at_pick, 7);
   await f.close();
 });
 

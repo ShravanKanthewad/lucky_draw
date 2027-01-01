@@ -46,6 +46,9 @@ function AuditModal({ draw, onClose }: { draw: DrawRecord | null; onClose: () =>
         <div><dt className="text-slate-500">Prize</dt><dd>{ordinal(draw.prize_rank)} — {draw.prize_label}</dd></div>
         <div><dt className="text-slate-500">Winning entry</dt><dd><EntryNumber value={draw.winning_entry_number} fuel={draw.winner_fuel_type} size="sm" /> at position {idx}</dd></div>
         <div><dt className="text-slate-500">Entries still in the running at this pick</dt><dd>{String(draw.draw_metadata.candidates_at_pick ?? draw.eligible_entry_count)}</dd></div>
+        {draw.draw_metadata.tickets_at_pick != null && (
+          <div><dt className="text-slate-500">Tickets at this pick</dt><dd>{nf.format(Number(draw.draw_metadata.tickets_at_pick))} (winner held {String(draw.draw_metadata.winner_tickets)} on this entry)</dd></div>
+        )}
         <div><dt className="text-slate-500">One prize per customer</dt><dd>{draw.draw_metadata.one_prize_per_customer === false ? 'No' : 'Yes'}</dd></div>
         <div><dt className="text-slate-500">Conducted by</dt><dd>{draw.conducted_by_email ?? '—'}</dd></div>
         <div className="sm:col-span-2"><dt className="text-slate-500">Previous-winner rule</dt><dd>{String(draw.draw_metadata.previous_winner_policy ?? 'allow_all').replaceAll('_', ' ')}</dd></div>

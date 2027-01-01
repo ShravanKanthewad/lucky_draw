@@ -437,7 +437,7 @@ export default function LuckyDrawPage() {
           <Card className="p-5">
             <div className="flex items-center gap-2 font-semibold"><ShieldCheck className="size-5 text-brand-700" /> Fairness</div>
             <ul className="mt-3 space-y-2 text-sm text-slate-600">
-              <li>• Each entry number is one equal chance. A customer with 3 entries has 3 chances.</li>
+              <li>• Each entry is 1 ticket. A customer with <b>3 or more entries</b> in this draw gets <b>2 tickets per entry</b>: with 3 entries they hold 6 tickets, against 1 for a customer with 1 entry.</li>
               <li>• Winners are picked inside the database with a cryptographically secure random generator — never in the browser.</li>
               <li>• The 1st prize is drawn first from all eligible entries; each next prize is drawn from the entries still remaining.</li>
               <li>• Diesel: once a state has won, the other entries from that state leave the running, so the {WINNERS} diesel winners are from {WINNERS} different states.</li>
@@ -473,6 +473,7 @@ export default function LuckyDrawPage() {
               <div key={i} className="flex justify-between pl-3"><span className="text-slate-500">{ordinal(i + 1)}</span><span>{p.trim() || `${ordinal(i + 1)} Prize`}</span></div>
             ))}
             <div className="flex justify-between"><span className="text-slate-500">One prize per customer</span><b>{onePerCustomer ? 'Yes' : 'No'}</b></div>
+            <div className="flex justify-between"><span className="text-slate-500">3+ entries bonus</span><b>2 tickets per entry</b></div>
             {type === 'diesel' && <div className="flex justify-between"><span className="text-slate-500">One winner per state</span><b>Yes</b></div>}
             {(from || to) && <div className="flex justify-between"><span className="text-slate-500">Registered</span><b>{from || 'start'} → {to || 'today'}</b></div>}
             <div className="flex justify-between"><span className="text-slate-500">Winner SMS</span><b>{autoSms ? 'Send after reveal' : 'Do not send'}</b></div>
