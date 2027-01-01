@@ -252,8 +252,9 @@ test('draws: petrol-only, diesel-only, combined; snapshot and idempotency', asyn
 });
 
 test('three winners per category: 1st/2nd/3rd, distinct entries and customers', async () => {
-  await register('Suresh Yadav', '7766554433', 'diesel');
-  await register('Suresh Yadav', '7766554433', 'diesel');
+  // Diesel needs 3 states: so far MH (Amit, Ravi) and BH (Vikas); Suresh drives a Karnataka truck.
+  await register('Suresh Yadav', '7766554433', 'diesel', 'online', 'KA01AB1234');
+  await register('Suresh Yadav', '7766554433', 'diesel', 'online', 'KA05CD5678');
   await asAdmin(async () => {
     for (const type of ['petrol', 'diesel']) {
       const rows = (await db.query(
@@ -265,6 +266,12 @@ test('three winners per category: 1st/2nd/3rd, distinct entries and customers', 
       assert.equal(new Set(rows.map((r) => r.winning_registration_id)).size, 3, 'no entry wins twice in one draw');
       assert.equal(new Set(rows.map((r) => r.winner_mobile)).size, 3, 'one prize per customer by default');
       assert.ok(rows.every((r) => /^[A-Z0-9]{6,11}$/.test(r.winner_vehicle_number ?? '')), 'winner vehicle number is recorded');
+      if (type === 'diesel') {
+        assert.deepEqual(rows.map((r) => r.draw_metadata.winner_state).sort(), ['BH', 'KA', 'MH'], 'diesel winners from 3 different states');
+        assert.ok(rows.every((r) => r.draw_metadata.one_winner_per_state === true));
+      } else {
+        assert.ok(rows.every((r) => r.draw_metadata.one_winner_per_state === false), 'petrol has no state rule');
+      }
       assert.equal(new Set(rows.map((r) => r.request_id)).size, 1);
       assert.ok(rows[1].draw_metadata.candidates_at_pick < rows[0].draw_metadata.candidates_at_pick);
     }
@@ -277,18 +284,55 @@ test('three winners per category: 1st/2nd/3rd, distinct entries and customers', 
 
 test('not enough distinct customers -> clear error, nothing saved', async () => {
   const before = (await db.query(`select count(*)::int c from draw_history`)).rows[0].c;
-  const dieselMobiles = (await db.query(`select count(distinct mobile_number)::int c from registrations where fuel_type='diesel'`)).rows[0].c;
+  const petrolMobiles = (await db.query(`select count(distinct mobile_number)::int c from registrations where fuel_type='petrol'`)).rows[0].c;
   await assert.rejects(
-    asAdmin(() => db.query(`select run_lucky_draw('diesel', gen_random_uuid(), $1)`, [dieselMobiles + 1])),
+    asAdmin(() => db.query(`select run_lucky_draw('petrol', gen_random_uuid(), $1)`, [petrolMobiles + 1])),
     /NOT_ENOUGH_ELIGIBLE/,
   );
   assert.equal((await db.query(`select count(*)::int c from draw_history`)).rows[0].c, before, 'all-or-nothing');
   // Allowing several prizes per customer works when there are enough entries.
-  const dieselEntries = (await db.query(`select count(*)::int c from registrations where fuel_type='diesel'`)).rows[0].c;
-  if (dieselEntries > dieselMobiles) {
-    const rows = (await asAdmin(() => db.query(`select * from run_lucky_draw('diesel', gen_random_uuid(), $1, null, false)`, [dieselMobiles + 1]))).rows;
-    assert.equal(new Set(rows.map((r) => r.winning_registration_id)).size, dieselMobiles + 1);
+  const petrolEntries = (await db.query(`select count(*)::int c from registrations where fuel_type='petrol'`)).rows[0].c;
+  if (petrolEntries > petrolMobiles) {
+    const rows = (await asAdmin(() => db.query(`select * from run_lucky_draw('petrol', gen_random_uuid(), $1, null, false)`, [petrolMobiles + 1]))).rows;
+    assert.equal(new Set(rows.map((r) => r.winning_registration_id)).size, petrolMobiles + 1);
   }
+});
+
+test('diesel: one winner per state, by vehicle number', async () => {
+  assert.equal((await db.query(`select vehicle_state('MH12AB1234') a, vehicle_state('22BH1234AA') b, vehicle_state(null) c`)).rows[0].a, 'MH');
+  assert.equal((await db.query(`select vehicle_state('22BH1234AA') s`)).rows[0].s, 'BH');
+  const states = (await db.query(`select count(distinct vehicle_state(vehicle_number))::int c from registrations where fuel_type='diesel'`)).rows[0].c;
+  assert.equal(await asAdmin(async () => (await db.query(`select draw_state_count('diesel') c`)).rows[0].c), states);
+  await assert.rejects(asOther(() => db.query(`select draw_state_count('diesel')`)), /NOT_AUTHORIZED/);
+
+  // More winners than states -> clear error, nothing saved (even with several prizes per customer allowed).
+  const before = (await db.query(`select count(*)::int c from draw_history`)).rows[0].c;
+  await assert.rejects(
+    asAdmin(() => db.query(`select run_lucky_draw('diesel', gen_random_uuid(), $1, null, false)`, [states + 1])),
+    new RegExp(`NOT_ENOUGH_STATES:${states}`),
+  );
+  assert.equal((await db.query(`select count(*)::int c from draw_history`)).rows[0].c, before);
+
+  // Over many draws, the rule always holds.
+  for (let i = 0; i < 30; i++) {
+    const rows = (await asAdmin(() => db.query(`select * from run_lucky_draw('diesel', gen_random_uuid(), 3, null, false)`))).rows;
+    const got = rows.map((r) => r.winner_vehicle_number.startsWith('22BH') ? 'BH' : r.winner_vehicle_number.slice(0, 2));
+    assert.equal(new Set(got).size, 3, `three different states, got ${got}`);
+    assert.deepEqual(got, rows.map((r) => r.draw_metadata.winner_state));
+  }
+
+  // A diesel entry without a vehicle number (made before it was required) cannot win a diesel prize,
+  // but it is still listed in the eligible snapshot.
+  await db.exec(`insert into registrations (entry_number, entry_seq, customer_name, mobile_number, fuel_type, registration_source)
+                 values ('DSL-9001', 9001, 'Old Entry', '9000090000', 'diesel', 'manual')`);
+  const [first] = (await asAdmin(() => db.query(`select * from run_lucky_draw('diesel', gen_random_uuid(), 1)`))).rows;
+  assert.ok(first.eligible_snapshot.includes('DSL-9001'));
+  assert.equal(first.draw_metadata.candidates_at_pick, first.eligible_entry_count - 1, 'entry without a state is not a candidate');
+  assert.notEqual(first.winning_entry_number, 'DSL-9001');
+  // Petrol draws keep allowing same-state winners.
+  const p = (await asAdmin(() => db.query(`select * from run_lucky_draw('petrol', gen_random_uuid(), 3)`))).rows;
+  assert.equal(p.length, 3);
+  assert.ok(p.every((r) => r.draw_metadata.one_winner_per_state === false));
 });
 
 test('previous-winner policies and disqualification', async () => {

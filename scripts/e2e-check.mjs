@@ -32,7 +32,7 @@ async function callRegister(body, token) {
   const headers = { 'Content-Type': 'application/json', apikey: SUPABASE_ANON_KEY };
   if (token) headers.Authorization = `Bearer ${token}`;
   else if (SUPABASE_ANON_KEY.split('.').length === 3) headers.Authorization = `Bearer ${SUPABASE_ANON_KEY}`;
-  const res = await fetch(`${SUPABASE_URL}/functions/v1/register`, { method: 'POST', headers, body: JSON.stringify(body) });
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/register`, { method: 'POST', headers, body: JSON.stringify({ vehicle_number: 'MH12AB1234', ...body }) });
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
@@ -101,7 +101,7 @@ section('Simultaneous registrations (20 petrol + 20 diesel at once)');
   const jobs = [];
   for (let i = 0; i < 20; i++) {
     jobs.push(callRegister({ name: `E2E Petrol ${i}`, mobile: '9999900004', fuel_type: 'petrol', source: 'manual', request_id: randomUUID() }, token));
-    jobs.push(callRegister({ name: `E2E Diesel ${i}`, mobile: '9999900005', fuel_type: 'diesel', source: 'manual', request_id: randomUUID() }, token));
+    jobs.push(callRegister({ name: `E2E Diesel ${i}`, mobile: '9999900005', fuel_type: 'diesel', source: 'manual', request_id: randomUUID(), vehicle_number: `${['MH', 'KA', 'GJ', 'RJ'][i % 4]}12AB${String(1000 + i)}` }, token));
   }
   const res = await Promise.all(jobs);
   const okRes = res.filter((r) => r.status === 201).map((r) => r.body.registration.entry_number);
@@ -132,6 +132,7 @@ section('Lucky draws');
     if (d.data) {
       ok(d.data.every((w) => w.winner_fuel_type === t), `all ${t} winners are ${t} entries`);
       ok(new Set(d.data.map((w) => w.winning_registration_id)).size === 3, 'three different entries');
+      if (t === 'diesel') ok(new Set(d.data.map((w) => w.draw_metadata.winner_state)).size === 3, 'diesel winners are from three different states');
       const again = await admin.rpc('run_lucky_draw', { p_draw_type: t, p_request_id: rid, p_winner_count: 3 });
       ok(JSON.stringify(again.data?.map((w) => w.id)) === JSON.stringify(d.data.map((w) => w.id)), 'repeating the same draw request returns the same winners');
     }

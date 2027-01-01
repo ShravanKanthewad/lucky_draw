@@ -4,17 +4,17 @@ import { Download, Eye, EyeOff, FileSpreadsheet, MessageSquare, Send, ShieldChec
 import { ADMIN_BASE, callFunction, dbErrorMessage, supabase } from '../../lib/supabase';
 import { useRealtime } from '../../lib/realtime';
 import { ordinal, type DrawRecord, type DrawType, type SmsLog } from '../../lib/types';
-import { drawTypeLabel, formatDate, formatDateTime, formatMobile, formatTime, formatVehicle, fuelLabel, maskMobile, nf } from '../../lib/format';
+import { drawTypeLabel, formatDate, formatDateTime, formatMobile, formatTime, formatVehicle, fuelLabel, maskMobile, nf, stateName, vehicleState } from '../../lib/format';
 import { entryVars, renderWa, sendWhatsApp, useWaTemplates } from '../../lib/whatsapp';
 import { downloadCsv, downloadXlsx, stamp, type Cell } from '../../lib/export';
 import { Alert, Button, Card, EmptyState, EntryNumber, Modal, PageHeader, SmsBadge, cx, useToast } from '../../components/ui';
 
 type WinnerSms = SmsLog['delivery_status'] | undefined;
 
-const HEADERS = ['Draw No.', 'Draw ID', 'Batch ID', 'Draw Type', 'Prize Rank', 'Prize', 'Draw Date', 'Draw Time (IST)', 'Winning Entry', 'Winner Name', 'Winner Mobile', 'Winner Vehicle', 'Winner Fuel', 'Eligible Entries', 'Winner SMS', 'Snapshot SHA-256', 'Conducted By'];
+const HEADERS = ['Draw No.', 'Draw ID', 'Batch ID', 'Draw Type', 'Prize Rank', 'Prize', 'Draw Date', 'Draw Time (IST)', 'Winning Entry', 'Winner Name', 'Winner Mobile', 'Winner Vehicle', 'Winner State', 'Winner Fuel', 'Eligible Entries', 'Winner SMS', 'Snapshot SHA-256', 'Conducted By'];
 const toRow = (d: DrawRecord, sms: WinnerSms): Cell[] => [
   d.draw_number, d.id, d.request_id, drawTypeLabel(d.draw_type), ordinal(d.prize_rank), d.prize_label ?? '', formatDate(d.draw_timestamp), formatTime(d.draw_timestamp),
-  d.winning_entry_number, d.winner_name, d.winner_mobile, d.winner_vehicle_number ?? '', fuelLabel(d.winner_fuel_type), d.eligible_entry_count, sms ?? 'not sent', d.snapshot_sha256, d.conducted_by_email ?? '',
+  d.winning_entry_number, d.winner_name, d.winner_mobile, d.winner_vehicle_number ?? '', d.winner_vehicle_number ? stateName(vehicleState(d.winner_vehicle_number)) : '', fuelLabel(d.winner_fuel_type), d.eligible_entry_count, sms ?? 'not sent', d.snapshot_sha256, d.conducted_by_email ?? '',
 ];
 
 async function sha256Hex(text: string): Promise<string> {
@@ -221,7 +221,7 @@ export default function WinnersPage() {
                             <EntryNumber value={d.winning_entry_number} fuel={d.winner_fuel_type} size="sm" />
                             <span className="font-semibold">{d.winner_name}</span>
                             <span className="text-sm text-slate-500">+91 {reveal ? formatMobile(d.winner_mobile) : maskMobile(d.winner_mobile)}</span>
-                            {d.winner_vehicle_number && <span className="font-mono text-xs font-semibold text-slate-600">🚗 {formatVehicle(d.winner_vehicle_number)}</span>}
+                            {d.winner_vehicle_number && <span className="font-mono text-xs font-semibold text-slate-600">🚗 {formatVehicle(d.winner_vehicle_number)} · {stateName(vehicleState(d.winner_vehicle_number))}</span>}
                           </div>
                           <div className="mt-0.5 text-xs text-slate-500">{d.prize_label} · Draw #{d.draw_number}</div>
                         </div>

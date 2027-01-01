@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Eye, EyeOff, Fuel, Layers, Medal, MessageSquare, Play, Printer, RotateCcw, ShieldCheck, SlidersHorizontal, Sparkles, Trophy, Truck } from 'lucide-react';
+import { Eye, EyeOff, Fuel, MapPin, Medal, MessageSquare, Play, Printer, RotateCcw, ShieldCheck, SlidersHorizontal, Sparkles, Trophy, Truck } from 'lucide-react';
 import { ADMIN_BASE, callFunction, dbErrorMessage, supabase } from '../../lib/supabase';
 import { useRealtime } from '../../lib/realtime';
 import { ordinal, resolveDrawConfig, type DrawConfiguration, type DrawRecord, type DrawType, type PreviousWinnerPolicy, type SmsLog } from '../../lib/types';
-import { drawTypeLabel, formatDateTime, formatMobile, formatVehicle, maskMobile, nf } from '../../lib/format';
+import { drawTypeLabel, formatDateTime, formatMobile, formatVehicle, maskMobile, nf, stateName, vehicleState } from '../../lib/format';
 import { Alert, Button, Card, CardHeader, Field, Modal, PageHeader, SmsBadge, cx, inputCls, useToast } from '../../components/ui';
 
 const MIN_ANIMATION_MS = 4500;
+/** Every Petrol draw and every Diesel draw picks exactly this many winners. */
+const WINNERS = 3;
 
 const POLICY_TEXT: Record<PreviousWinnerPolicy, string> = {
   allow_all: 'Entries that won in earlier draws can win again.',
@@ -16,9 +18,8 @@ const POLICY_TEXT: Record<PreviousWinnerPolicy, string> = {
 };
 
 const TYPES: { type: DrawType; title: string; hint: string; icon: typeof Fuel; cls: string; ring: string }[] = [
-  { type: 'petrol', title: 'Petrol Draw', hint: 'Winners from Petrol entries', icon: Fuel, cls: 'bg-brand-800 text-gold-300', ring: 'border-brand-700 bg-brand-50' },
-  { type: 'diesel', title: 'Diesel Draw', hint: 'Winners from Diesel entries', icon: Truck, cls: 'bg-amber-500 text-white', ring: 'border-amber-500 bg-amber-50' },
-  { type: 'combined', title: 'Combined Draw', hint: 'Winners from all entries', icon: Layers, cls: 'bg-charcoal-900 text-gold-300', ring: 'border-charcoal-800 bg-slate-100' },
+  { type: 'petrol', title: 'Petrol Draw', hint: '3 winners from Petrol entries', icon: Fuel, cls: 'bg-brand-800 text-gold-300', ring: 'border-brand-700 bg-brand-50' },
+  { type: 'diesel', title: 'Diesel Draw', hint: '3 winners from Diesel entries, each from a different state', icon: Truck, cls: 'bg-amber-500 text-white', ring: 'border-amber-500 bg-amber-50' },
 ];
 
 const RANK_STYLE = [
@@ -66,7 +67,11 @@ function drawError(err: { message?: string } | null): string {
   const m = err?.message ?? '';
   const notEnough = m.match(/NOT_ENOUGH_ELIGIBLE:(\d+)/);
   if (notEnough) {
-    return `Not enough different eligible customers for that many winners (only ${notEnough[1]} could be picked). Nothing was saved. Reduce the number of winners or allow more than one prize per customer.`;
+    return `Not enough different eligible customers for ${WINNERS} winners (only ${notEnough[1]} could be picked). Nothing was saved. Allow more than one prize per customer, or wait for more entries.`;
+  }
+  const notEnoughStates = m.match(/NOT_ENOUGH_STATES:(\d+)/);
+  if (notEnoughStates) {
+    return `Diesel winners must come from ${WINNERS} different states (by vehicle number), but only ${notEnoughStates[1]} could be picked. Nothing was saved. Wait for diesel entries from more states.`;
   }
   return dbErrorMessage(err);
 }
@@ -77,7 +82,8 @@ export default function LuckyDrawPage() {
   const [type, setType] = useState<DrawType>('petrol');
   const [counts, setCounts] = useState<Partial<Record<DrawType, number>>>({});
   const [wonSoFar, setWonSoFar] = useState<Partial<Record<DrawType, number>>>({});
-  const [winnerCount, setWinnerCount] = useState(3);
+  const [dieselStates, setDieselStates] = useState<number | undefined>();
+  const winnerCount = WINNERS;
   const [prizes, setPrizes] = useState<string[]>(['', '', '']);
   const [onePerCustomer, setOnePerCustomer] = useState(true);
   const [autoSms, setAutoSms] = useState(true);
@@ -98,11 +104,13 @@ export default function LuckyDrawPage() {
 
   const loadCounts = useCallback(async () => {
     const args = { p_from: from || null, p_to: to || null };
-    const types: DrawType[] = ['petrol', 'diesel', 'combined'];
-    const [res, hist] = await Promise.all([
+    const types: DrawType[] = ['petrol', 'diesel'];
+    const [res, hist, states] = await Promise.all([
       Promise.all(types.map((t) => supabase.rpc('draw_eligible_count', { p_draw_type: t, ...args }))),
       supabase.from('draw_history').select('draw_type'),
+      supabase.rpc('draw_state_count', { p_draw_type: 'diesel', ...args }),
     ]);
+    setDieselStates(states.error ? undefined : (states.data as number));
     const next: Partial<Record<DrawType, number>> = {};
     types.forEach((t, i) => {
       if (!res[i].error) next[t] = res[i].data as number;
@@ -118,7 +126,6 @@ export default function LuckyDrawPage() {
     supabase.from('admin_settings').select('draw_configuration').eq('id', true).single().then(({ data }) => {
       const c = resolveDrawConfig(data?.draw_configuration);
       setConfig(c);
-      setWinnerCount(Math.min(10, Math.max(1, c.winners_per_draw)));
       setOnePerCustomer(c.one_prize_per_customer);
       setAutoSms(c.auto_winner_sms);
     });
@@ -230,6 +237,7 @@ export default function LuckyDrawPage() {
   };
 
   const eligible = counts[type];
+  const statesShort = type === 'diesel' && dieselStates !== undefined && dieselStates < WINNERS;
   const smsFor = (id: string) => {
     const logs = smsLogs.filter((l) => l.draw_id === id);
     if (logs.some((l) => l.delivery_status === 'delivered')) return 'delivered' as const;
@@ -288,6 +296,7 @@ export default function LuckyDrawPage() {
                           </div>
                           <div className="mt-0.5 flex flex-wrap items-center gap-2 text-sm text-white/70">
                             +91 {showMobile ? formatMobile(w.winner_mobile) : maskMobile(w.winner_mobile)}{w.winner_vehicle_number ? ` · 🚗 ${formatVehicle(w.winner_vehicle_number)}` : ''} · {petrol ? 'Petrol' : 'Diesel'} · Draw #{w.draw_number}
+                            {w.winner_vehicle_number && <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-xs font-semibold text-white"><MapPin className="size-3" />{stateName(vehicleState(w.winner_vehicle_number))}</span>}
                             {smsFor(w.id) && <SmsBadge status={smsFor(w.id)!} />}
                           </div>
                         </>
@@ -349,7 +358,7 @@ export default function LuckyDrawPage() {
         <div className="space-y-6 lg:col-span-2">
           <Card>
             <CardHeader title="1. Choose category" />
-            <div className="grid gap-3 p-5 sm:grid-cols-3" role="radiogroup">
+            <div className="grid gap-3 p-5 sm:grid-cols-2" role="radiogroup">
               {TYPES.map((t) => (
                 <button
                   key={t.type}
@@ -362,7 +371,7 @@ export default function LuckyDrawPage() {
                   <div className="mt-3 font-bold">{t.title}</div>
                   <div className="text-xs text-slate-500">{t.hint}</div>
                   <div className="mt-3 text-2xl font-extrabold tabular-nums">{counts[t.type] === undefined ? '…' : nf.format(counts[t.type]!)}</div>
-                  <div className="text-xs text-slate-500">eligible entries</div>
+                  <div className="text-xs text-slate-500">eligible entries{t.type === 'diesel' && dieselStates !== undefined ? ` · ${dieselStates} state${dieselStates === 1 ? '' : 's'}` : ''}</div>
                   <div className="mt-2 flex items-center gap-1 text-xs font-medium text-slate-600"><Trophy className="size-3.5 text-gold-600" /> {wonSoFar[t.type] ?? 0} winners so far</div>
                 </button>
               ))}
@@ -379,16 +388,10 @@ export default function LuckyDrawPage() {
               }
             />
             <div className="space-y-5 p-5">
-              <div>
-                <div className="mb-2 text-sm font-medium">Number of winners</div>
-                <div className="flex rounded-xl bg-slate-100 p-1 text-sm font-semibold sm:w-fit">
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <button key={n} onClick={() => setWinnerCount(n)} className={cx('flex-1 rounded-lg px-4 py-2 sm:flex-none', winnerCount === n ? 'bg-white text-brand-900 shadow-sm' : 'text-slate-600')}>
-                      {n}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <p className="text-sm text-slate-600">
+                Each draw picks <b>{WINNERS} winners</b> (1st, 2nd and 3rd prize).
+                {type === 'diesel' && <> The {WINNERS} diesel winners always come from <b>{WINNERS} different states</b>, read from the vehicle number (e.g. <span className="font-mono">MH</span> 12 AB 1234 → Maharashtra).</>}
+              </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 {Array.from({ length: winnerCount }).map((_, i) => (
                   <Field key={i} label={`${ordinal(i + 1)} prize`}>
@@ -421,10 +424,13 @@ export default function LuckyDrawPage() {
             </div>
           </Card>
 
-          <Button size="lg" variant="gold" className="h-16 w-full text-xl" icon={<Play className="size-6" />} disabled={!eligible} onClick={openConfirm}>
+          <Button size="lg" variant="gold" className="h-16 w-full text-xl" icon={<Play className="size-6" />} disabled={!eligible || statesShort} onClick={openConfirm}>
             START LUCKY DRAW
           </Button>
           {eligible === 0 && <p className="text-center text-sm text-slate-500">There are no eligible entries for this category.</p>}
+          {!!eligible && statesShort && (
+            <p className="text-center text-sm text-slate-500">Diesel entries come from only {dieselStates} state{dieselStates === 1 ? '' : 's'} so far — {WINNERS} different states are needed for the diesel draw.</p>
+          )}
         </div>
 
         <div className="space-y-6">
@@ -434,6 +440,7 @@ export default function LuckyDrawPage() {
               <li>• Each entry number is one equal chance. A customer with 3 entries has 3 chances.</li>
               <li>• Winners are picked inside the database with a cryptographically secure random generator — never in the browser.</li>
               <li>• The 1st prize is drawn first from all eligible entries; each next prize is drawn from the entries still remaining.</li>
+              <li>• Diesel: once a state has won, the other entries from that state leave the running, so the {WINNERS} diesel winners are from {WINNERS} different states.</li>
               <li>• The full list of eligible entries and its SHA-256 fingerprint are saved with every draw.</li>
             </ul>
             <div className="mt-4 rounded-xl bg-slate-50 p-3 text-sm">
@@ -466,6 +473,7 @@ export default function LuckyDrawPage() {
               <div key={i} className="flex justify-between pl-3"><span className="text-slate-500">{ordinal(i + 1)}</span><span>{p.trim() || `${ordinal(i + 1)} Prize`}</span></div>
             ))}
             <div className="flex justify-between"><span className="text-slate-500">One prize per customer</span><b>{onePerCustomer ? 'Yes' : 'No'}</b></div>
+            {type === 'diesel' && <div className="flex justify-between"><span className="text-slate-500">One winner per state</span><b>Yes</b></div>}
             {(from || to) && <div className="flex justify-between"><span className="text-slate-500">Registered</span><b>{from || 'start'} → {to || 'today'}</b></div>}
             <div className="flex justify-between"><span className="text-slate-500">Winner SMS</span><b>{autoSms ? 'Send after reveal' : 'Do not send'}</b></div>
           </div>

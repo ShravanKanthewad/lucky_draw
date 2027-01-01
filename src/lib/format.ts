@@ -60,3 +60,21 @@ export function formatVehicle(v: string | null | undefined): string {
   const m = bh ?? std;
   return m ? m.slice(1).filter(Boolean).join(' ') : v;
 }
+
+// State / UT registration codes (first two letters of a vehicle number).
+const STATE_NAMES: Record<string, string> = {
+  AN: 'Andaman & Nicobar', AP: 'Andhra Pradesh', AR: 'Arunachal Pradesh', AS: 'Assam', BR: 'Bihar',
+  CG: 'Chhattisgarh', CH: 'Chandigarh', DD: 'Dadra & Nagar Haveli and Daman & Diu', DL: 'Delhi', DN: 'Dadra & Nagar Haveli',
+  GA: 'Goa', GJ: 'Gujarat', HP: 'Himachal Pradesh', HR: 'Haryana', JH: 'Jharkhand', JK: 'Jammu & Kashmir',
+  KA: 'Karnataka', KL: 'Kerala', LA: 'Ladakh', LD: 'Lakshadweep', MH: 'Maharashtra', ML: 'Meghalaya',
+  MN: 'Manipur', MP: 'Madhya Pradesh', MZ: 'Mizoram', NL: 'Nagaland', OD: 'Odisha', OR: 'Odisha',
+  PB: 'Punjab', PY: 'Puducherry', RJ: 'Rajasthan', SK: 'Sikkim', TN: 'Tamil Nadu', TR: 'Tripura',
+  TS: 'Telangana', TG: 'Telangana', UK: 'Uttarakhand', UA: 'Uttarakhand', UP: 'Uttar Pradesh', WB: 'West Bengal',
+  BH: 'Bharat series (BH)',
+};
+/** Same rule as public.vehicle_state(): "MH12AB1234" -> "MH", "22BH1234AA" -> "BH". */
+export function vehicleState(v: string | null | undefined): string | null {
+  if (!v) return null;
+  return /^\d{2}BH/.test(v) ? 'BH' : v.slice(0, 2);
+}
+export const stateName = (code: string | null | undefined) => (code ? STATE_NAMES[code] ?? code : '—');

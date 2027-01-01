@@ -191,24 +191,15 @@ export default function SettingsPage() {
         </Card>
 
         <Card>
-          <CardHeader title="Prizes" subtitle="Default number of winners and prize names for each category" icon={<Trophy className="size-5" />} />
+          <CardHeader title="Prizes" subtitle="Prize names for the 3 winners of each category" icon={<Trophy className="size-5" />} />
           <div className="space-y-5 p-5">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="text-sm font-medium">Winners per draw</span>
-              <div className="flex rounded-xl bg-slate-100 p-1 text-sm font-semibold">
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <button key={n} type="button" onClick={() => setDraw('winners_per_draw', n)} className={cx('rounded-lg px-3.5 py-1.5', s.draw_configuration.winners_per_draw === n ? 'bg-white text-brand-900 shadow-sm' : 'text-slate-600')}>
-                    {n}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="grid gap-4 lg:grid-cols-3">
-              {(['petrol', 'diesel', 'combined'] as DrawType[]).map((t) => (
+            <p className="text-sm text-slate-600">Each draw picks 3 winners. The 3 Diesel winners always come from 3 different states (by vehicle number).</p>
+            <div className="grid gap-4 lg:grid-cols-2">
+              {(['petrol', 'diesel'] as DrawType[]).map((t) => (
                 <div key={t} className="rounded-xl border border-slate-200 p-4">
                   <div className="mb-3 font-semibold capitalize">{t} draw</div>
                   <div className="space-y-2">
-                    {Array.from({ length: s.draw_configuration.winners_per_draw }).map((_, i) => (
+                    {Array.from({ length: 3 }).map((_, i) => (
                       <div key={i} className="flex items-center gap-2">
                         <span className="w-9 shrink-0 text-xs font-bold text-slate-500">{ordinal(i + 1)}</span>
                         <input

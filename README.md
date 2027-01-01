@@ -20,7 +20,7 @@ A mobile-first web app where Petrol and Diesel customers register for a lucky dr
 - **Live dashboard** with total, petrol, diesel and unique-mobile cards; today, this-week and this-month counts; winners; a daily chart; and latest entries. It updates in real time.
 - **All Registrations** table with search (name, mobile, entry number), filters (fuel, source, date, SMS status), sorting, pagination, a details view, and CSV and real `.xlsx` export.
 - **Lucky draw**
-  - Draw modes: Petrol, Diesel or Combined. Each draw picks **1–5 winners (default 3: 1st, 2nd and 3rd prize)**.
+  - Two draws: Petrol and Diesel, **3 winners each (1st, 2nd and 3rd prize)**. The 3 Diesel winners are always from **3 different states**, read from the first two letters of the vehicle number (MH12AB1234 → MH; Bharat-series BH plates count as one group). Diesel entries without a vehicle number cannot win a diesel prize.
   - Winners are picked inside Postgres using pgcrypto's secure random generator, with unbiased rejection sampling. Each entry is one equal chance.
   - "One prize per customer per draw" is on by default.
   - Every draw is saved permanently: an eligible-entry snapshot and its SHA-256 fingerprint, the random value, and who ran the draw. The **Audit** view re-checks the fingerprint.
@@ -146,7 +146,7 @@ SUPABASE_URL=... SUPABASE_ANON_KEY=... ADMIN_EMAIL=... ADMIN_PASSWORD=... E2E_TE
 - manual vs online counters
 - 40 simultaneous registrations
 - admin access
-- Petrol, Diesel and Combined draws
+- Petrol and Diesel draws (3 winners each; diesel winners from 3 different states)
 - closing and re-opening registration
 - SMS outcomes
 
@@ -188,7 +188,7 @@ Local tests in `npm test` run the real migration on Postgres (PGlite) with stand
 - closed / not-started / ended campaign
 - entry numbers can't be edited or deleted
 - anonymous and non-admin access blocked
-- Petrol, Diesel and Combined draws
+- Petrol and Diesel draws (3 winners each; diesel winners from 3 different states)
 - 3 winners with distinct entries and customers
 - all-or-nothing when there aren't enough customers
 - draw idempotency
